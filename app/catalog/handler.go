@@ -13,53 +13,51 @@ type ProductRepository interface {
 	GetProducts(
 		offset, limit int,
 		categoryCode *string,
+		priceLessThan *float64,
 	) ([]models.Product, int64, error)
 
 	GetProductByCode(code string) (*models.Product, error)
-}
 
-/*
-type Response struct {
-	Products []Product `json:"products"`
+	//Category APIs
+	GetCategories() ([]models.Category, error)
+	CreateCategory(code, name string) (*models.Category, error)
 }
-
-type Product struct {
-	Code  string  `json:"code"`
-	Price float64 `json:"price"`
-}
-*/
 
 type CatalogHandler struct {
 	repo ProductRepository
 }
 
 func NewCatalogHandler(r ProductRepository) *CatalogHandler {
-	return &CatalogHandler{
-		repo: r,
-	}
+	return &CatalogHandler{repo: r}
 }
 
+// GET /catalog
 func (h *CatalogHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 	offset := parseQueryInt(r, "offset", 0)
 	limit := parseQueryInt(r, "limit", 10)
 
-	// clamp limit
 	if limit < 1 {
 		limit = 1
 	}
-
 	if limit > 100 {
 		limit = 100
 	}
 
-	//category filter
-	categoryParam := r.URL.Query().Get("category")
+	// category filter
 	var category *string
-	if categoryParam != "" {
-		category = &categoryParam
+	if c := r.URL.Query().Get("category"); c != "" {
+		category = &c
 	}
 
-	products, total, err := h.repo.GetProducts(offset, limit, category)
+	// price_less_than filter
+	var priceLessThan *float64
+	if p := r.URL.Query().Get("price_less_than"); p != "" {
+		if v, err := strconv.ParseFloat(p, 64); err == nil {
+			priceLessThan = &v
+		}
+	}
+
+	products, total, err := h.repo.GetProducts(offset, limit, category, priceLessThan)
 	if err != nil {
 		api.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
@@ -69,36 +67,13 @@ func (h *CatalogHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		"total":    total,
 		"products": products,
 	})
-
-	// Map response
-	/*products := make([]Product, len(res))
-	for i, p := range res {
-		products[i] = Product{
-			Code:  p.Code,
-			Price: p.Price.InexactFloat64(),
-		}
-	}
-
-	// Return the products as a JSON response
-	w.Header().Set("Content-Type", "application/json")
-
-	response := Response{
-		Products: products,
-	}
-
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	*/
-
 }
 
+// GET /catalog/:code
 func (h *CatalogHandler) HandleGetByCode(w http.ResponseWriter, r *http.Request) {
-	// Extract product code from URL path
 	code := strings.TrimPrefix(r.URL.Path, "/catalog/")
 	if code == "" {
-		api.ErrorResponse(w, http.StatusBadRequest, "product code is required")
+		api.ErrorResponse(w, http.StatusBadRequest, "product code required")
 		return
 	}
 
@@ -108,10 +83,13 @@ func (h *CatalogHandler) HandleGetByCode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Build response with price inheritance
 	resp := ProductDetailResponse{
 		Code:  product.Code,
 		Price: product.Price.String(),
+		Category: CategoryResponse{
+			Code: product.Category.Code,
+			Name: product.Category.Name,
+		},
 	}
 
 	for _, v := range product.Variants {
@@ -129,9 +107,11 @@ func (h *CatalogHandler) HandleGetByCode(w http.ResponseWriter, r *http.Request)
 	api.OKResponse(w, resp)
 }
 
+// DTOs
 type ProductDetailResponse struct {
 	Code     string            `json:"code"`
 	Price    string            `json:"price"`
+	Category CategoryResponse  `json:"category"`
 	Variants []VariantResponse `json:"variants"`
 }
 
@@ -140,16 +120,16 @@ type VariantResponse struct {
 	Price string `json:"price"`
 }
 
-func parseQueryInt(r *http.Request, key string, defaultVal int) int {
-	value := r.URL.Query().Get(key)
-	if value == "" {
-		return defaultVal
-	}
+type CategoryResponse struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
 
-	parsed, err := strconv.Atoi(value)
-	if err != nil {
-		return defaultVal
+func parseQueryInt(r *http.Request, key string, def int) int {
+	if v := r.URL.Query().Get(key); v != "" {
+		if i, err := strconv.Atoi(v); err == nil {
+			return i
+		}
 	}
-
-	return parsed
+	return def
 }
