@@ -40,8 +40,11 @@ func main() {
 
 	// Set up routing
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /catalog/", cat.HandleGetByCode)
 	mux.HandleFunc("GET /catalog", cat.HandleGet)
 
+	mux.HandleFunc("GET /categories", cat.HandleGetCategories)
+	mux.HandleFunc("POST /categories", cat.HandleCreateCategory)
 	// Set up the HTTP server
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("localhost:%s", os.Getenv("HTTP_PORT")),
